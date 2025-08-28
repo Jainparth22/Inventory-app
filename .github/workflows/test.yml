@@ -1,0 +1,30 @@
+name: tests
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_PASSWORD: ci-only, POSTGRES_DB: inventory }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:ci-only@localhost:5432/inventory
+      DIRECT_URL: postgresql://postgres:ci-only@localhost:5432/inventory
+      JWT_SECRET: ci-only-secret-not-used-anywhere-else
+      ADMIN_USERNAME: admin
+      ADMIN_PASSWORD: ci-only-password
+      BASE_URL: http://localhost:3000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run db:push
+      - run: npm run build
+      - run: |
+          npm start &
+          curl -sf --retry 30 --retry-delay 1 --retry-connrefused -o /dev/null "$BASE_URL/login"
+          npm test
